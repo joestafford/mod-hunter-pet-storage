@@ -21,5 +21,5 @@ Recompile your server with the module enabled
 Make adjustments to the conf file as you like
 Restart the server
 
-Credits
+Credits:
 This module was created for AzerothCore by Theolin with heavy coding assistance from Claude AI and ChatGPT
