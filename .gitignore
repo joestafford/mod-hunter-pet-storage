@@ -1,0 +1,31 @@
+cat > .gitignore << 'EOF'
+# Build/CMake
+build/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+Makefile
+*.cmake
+compile_commands.json
+
+# Objects/binaries
+*.o
+*.obj
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+
+# Logs/dumps
+*.log
+core
+
+# Editors/OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+EOF

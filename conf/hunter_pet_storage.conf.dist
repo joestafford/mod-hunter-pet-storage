@@ -1,0 +1,27 @@
+#
+# Hunter Pet Storage Configuration
+#
+
+[worldserver]
+
+#
+#    HunterPetStorage.Enable
+#        Description: Enables the Hunter Pet Storage NPC and functionality.
+#        Default:     1  - (Enabled)
+#                    0  - (Disabled)
+HunterPetStorage.Enable = 1
+
+#
+#    HunterPetStorage.Announce
+#        Description: Announces the module's presence to players on login
+#        Default:     1  - (Enabled)
+#                    0  - (Disabled)
+HunterPetStorage.Announce = 1
+
+#
+# Protection duration for Claude-spawned beasts (ms)
+HunterPetStorage.ProtectDurationMs = 60000
+
+#
+# Root the creature during protection (1 yes, 0 no)
+HunterPetStorage.ProtectRoot = 1
