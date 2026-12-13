@@ -1,8 +1,9 @@
-#include "ScriptMgr.h"
 #include "HunterPetStorage.h"
 
-// Add scripts
-void AddSC_hunter_pet_storage()
+void AddHunterPetStorageScripts();
+
+void Addmod_hunter_pet_storageScripts()
 {
-    new HunterPetStorage();
+    new HunterPetStorage::StorageNpc();
+    AddHunterPetStorageScripts();
 }

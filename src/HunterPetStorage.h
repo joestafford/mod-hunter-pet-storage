@@ -2,48 +2,33 @@
 #define MODULE_HUNTER_PET_STORAGE_H
 
 #include "ScriptMgr.h"
-#include "Player.h"
-#include "Config.h"
-#include "Pet.h"
-#include "DBCStructure.h"
-#include "Define.h"
 
-struct StoredPetData
+namespace HunterPetStorage
 {
-    uint32 entry;
-    std::string name;
-    uint32 level;
-    uint32 family;
-};
+    inline constexpr uint8 MaxSlots = 60;
+    inline constexpr uint32 SummonLifetimeMs = 300000;
 
-class HunterPetStorage : public CreatureScript
-{
-public:
-    HunterPetStorage() : CreatureScript("npc_hunter_pet_storage") {}
-
-    static bool  CanStoreMorePets(Player* player);
-    static uint8 GetFreePetSlot(Player* player);
-    static void  StorePet(Player* player, Pet* pet, uint8 slot);
-
-    bool OnGossipHello(Player* player, Creature* creature) override;
-    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override;
-
-private:
-    // Set this to your current desired count; you mentioned you're using 20 right now.
-    static const uint8 MAX_PET_SLOTS = 20;
-
-    static std::string GetPetIconByFamily(uint32 family);
-    static std::string GetPetFamilyName(uint32 family);
-
-    void AddGossipItemFor(Player* player, uint32 icon, std::string const& text, uint32 sender, uint32 action)
+    struct PetTraining
     {
-        player->PlayerTalkClass->GetGossipMenu().AddMenuItem(-1, icon, text, sender, action, "", 0);
-    }
-};
+        std::string name;
+        std::string actionBar;
+        std::string talentSpells;
+    };
 
-// Exposed helper implemented in HunterPetStorage_spell.cpp
-class Creature;
-void HPS_ProtectSpawnedClone(Player* player, Creature* creature);
+    bool IsEnabled();
+    bool HasPendingTame(Player& player);
+    void RefreshClaims(Player& player);
+    void SummonStoredPet(Player& player, Creature& claude, uint8 slot, uint32 petNumber,
+        uint32 entry, uint8 level, uint32 displayId, PetTraining training);
+
+    class StorageNpc : public CreatureScript
+    {
+    public:
+        StorageNpc() : CreatureScript("npc_hunter_pet_storage") {}
+
+        bool OnGossipHello(Player* player, Creature* creature) override;
+        bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override;
+    };
+}
 
 #endif
-

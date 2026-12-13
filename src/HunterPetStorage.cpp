@@ -1,307 +1,228 @@
 #include "HunterPetStorage.h"
-#include "Chat.h"
+#include "Creature.h"
 #include "DatabaseEnv.h"
-#include "WorldSession.h"
-#include "ObjectMgr.h"
-#include "WorldPacket.h"
 #include "DBCStores.h"
-#include "DBCStructure.h"
+#include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"
-#include "GossipDef.h"
-#include "SharedDefines.h"
 #include "ScriptedGossip.h"
-#include "SpellMgr.h"
+#include "WorldSession.h"
+#include <algorithm>
+#include <array>
 
-#define GOSSIP_SENDER_MAIN 0
-#define GOSSIP_ACTION_INFO_DEF 1000
-#define DEFAULT_GOSSIP_MESSAGE 0xffffff
-
-bool HunterPetStorage::OnGossipHello(Player* player, Creature* creature)
+namespace HunterPetStorage
 {
-    LOG_DEBUG("module", "Hunter Pet Storage: OnGossipHello starting");
-    if (!player || !creature)
-        return false;
-    try
+namespace
+{
+    constexpr uint32 SlotsPerPage = 20;
+    constexpr uint32 PageCount = (MaxSlots + SlotsPerPage - 1) / SlotsPerPage;
+    constexpr uint32 StoreAction = GOSSIP_ACTION_INFO_DEF + 1;
+    constexpr uint32 FirstSlotAction = StoreAction + 1;
+    constexpr uint32 FirstPageAction = FirstSlotAction + MaxSlots;
+    static_assert(SlotsPerPage + 3 <= GOSSIP_MAX_MENU_ITEMS);
+
+    struct Slot
     {
-        if (player->getClass() != CLASS_HUNTER)
-        {
-            creature->Whisper("I can only help hunters store their pets.", Language::LANG_UNIVERSAL, player);
+        uint32 petNumber = 0;
+        uint32 entry = 0;
+        uint8 level = 0;
+        std::string name;
+        uint32 claim = 0;
+    };
+
+    bool CanUseStorage(Player& player, Creature& claude)
+    {
+        if (!IsEnabled())
+            claude.Whisper("Pet storage is currently closed.", LANG_UNIVERSAL, &player);
+        else if (player.getClass() != CLASS_HUNTER)
+            claude.Whisper("I can only help hunters store their pets.", LANG_UNIVERSAL, &player);
+        else
             return true;
-        }
-        player->PlayerTalkClass->ClearMenus();
 
-        // Add current pet option if player has one
-        if (Pet* pet = player->GetPet())
-        {
-            player->PlayerTalkClass->GetGossipMenu().AddMenuItem(-1, GOSSIP_ICON_CHAT, "Store Current Pet", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1, "", 0);
-        }
+        player.PlayerTalkClass->SendCloseGossip();
+        return false;
+    }
 
-        // Query stored pets directly from our storage table with all details
-        QueryResult result = CharacterDatabase.Query(
-            "SELECT h.slot_id, h.entry, h.pet_number, h.level, COALESCE(h.health, 0) as health "
-            "FROM character_hunter_pet_storage h "
-            "WHERE h.player_guid = {} "
-            "ORDER BY h.slot_id",
-            player->GetGUID().GetCounter());
-
-        std::map<uint8, StoredPetData> storedPets;
-
-        if (result)
+    void ShowPage(Player& player, Creature& claude, uint32 page)
+    {
+        ObjectGuid::LowType owner = player.GetGUID().GetCounter();
+        uint32 begin = page * SlotsPerPage;
+        uint32 end = std::min<uint32>(begin + SlotsPerPage, MaxSlots);
+        std::array<Slot, SlotsPerPage> slots{};
+        if (QueryResult result = CharacterDatabase.Query(
+            "SELECT slot_id, pet_number, entry, level, pet_name, claim_pet_number "
+            "FROM character_hunter_pet_storage WHERE player_guid = {} AND slot_id >= {} AND slot_id < {}",
+            owner, begin, end))
         {
             do
             {
                 Field* fields = result->Fetch();
-                uint8 slot = fields[0].Get<uint8>();
-                uint32 entry = fields[1].Get<uint32>();
-                uint32 petNumber = fields[2].Get<uint32>();
-                uint32 level = fields[3].Get<uint32>();
-
-                CreatureTemplate const* creatureInfo = sObjectMgr->GetCreatureTemplate(entry);
-                std::string name = creatureInfo ? creatureInfo->Name : "Unknown Pet";
-
-                LOG_DEBUG("module", "Hunter Pet Storage: Found stored pet in slot {} with entry {} and level {}", slot, entry, level);
-
-                if (slot < MAX_PET_SLOTS)
-                {
-                    StoredPetData& data = storedPets[slot];
-                    data.entry = entry;
-                    data.name = name;
-                    data.level = level;
-                }
+                slots[fields[0].Get<uint8>() - begin] = {
+                    fields[1].Get<uint32>(), fields[2].Get<uint32>(), fields[3].Get<uint8>(),
+                    fields[4].Get<std::string>(), fields[5].Get<uint32>() };
             } while (result->NextRow());
         }
 
-        // Add menu items for each slot (4 rows x 5 columns = 20 shown; window scrolls if more)
-        for (uint8 row = 0; row < 4; ++row)
+        ClearGossipMenuFor(&player);
+        if (player.GetPet())
+            AddGossipItemFor(&player, GOSSIP_ICON_CHAT, "Store Current Pet", GOSSIP_SENDER_MAIN, StoreAction);
+
+        for (uint32 slot = begin; slot < end; ++slot)
         {
-            for (uint8 col = 0; col < 5; ++col)
-            {
-                uint8 slot = row * 5 + col;
-                auto it = storedPets.find(slot);
-                std::string slotText;
-
-                if (it != storedPets.end())
-                {
-                    slotText = "Slot " + std::to_string(slot + 1) + ": " + it->second.name + " (Level " + std::to_string(it->second.level) + ")";
-                    LOG_DEBUG("module", "Hunter Pet Storage: Adding menu item for slot {} with text {}", slot, slotText);
-                    player->PlayerTalkClass->GetGossipMenu().AddMenuItem(-1, GOSSIP_ICON_VENDOR, slotText, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2 + slot, "", 0);
-                }
-                else
-                {
-                    slotText = "Empty Slot " + std::to_string(slot + 1);
-                    player->PlayerTalkClass->GetGossipMenu().AddMenuItem(-1, GOSSIP_ICON_CHAT, slotText, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2 + slot, "", 0);
-                }
-            }
-        }
-
-        player->PlayerTalkClass->SendGossipMenu(DEFAULT_GOSSIP_MESSAGE, creature->GetGUID());
-        LOG_DEBUG("module", "Hunter Pet Storage: OnGossipHello completed successfully");
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        LOG_ERROR("module", "Hunter Pet Storage: Exception in OnGossipHello: {}", e.what());
-        return false;
-    }
-    catch (...)
-    {
-        LOG_ERROR("module", "Hunter Pet Storage: Unknown exception in OnGossipHello");
-        return false;
-    }
-}
-
-bool HunterPetStorage::OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action)
-{
-    if (!player || !creature)
-        return false;
-
-    try
-    {
-        player->PlayerTalkClass->ClearMenus();
-
-        if (action == GOSSIP_ACTION_INFO_DEF + 1)  // Store Current Pet
-        {
-            if (Pet* pet = player->GetPet())
-            {
-                uint8 slot = GetFreePetSlot(player);
-                if (slot < MAX_PET_SLOTS)
-                {
-                    StorePet(player, pet, slot);
-                    creature->Whisper("Your pet has been stored successfully.", Language::LANG_UNIVERSAL, player);
-                }
-                else
-                {
-                    creature->Whisper("You have no free slots available.", Language::LANG_UNIVERSAL, player);
-                }
-            }
-            player->PlayerTalkClass->SendCloseGossip();
-        }
-        else if (action >= GOSSIP_ACTION_INFO_DEF + 2 && action < GOSSIP_ACTION_INFO_DEF + 20)  // Slot clicked
-        {
-            uint8 slot = action - (GOSSIP_ACTION_INFO_DEF + 2);
-
-            // Check if slot has a pet
-            QueryResult result = CharacterDatabase.Query(
-                "SELECT entry, level, display_id FROM character_hunter_pet_storage "
-                "WHERE player_guid = {} AND slot_id = {}",
-                player->GetGUID().GetCounter(), slot);
-
-            if (result)
-            {
-                Field* fields = result->Fetch();
-                uint32 entry = fields[0].Get<uint32>();
-                uint8 level = fields[1].Get<uint8>();
-                uint32 displayId = fields[2].Get<uint32>();
-
-                float x = player->GetPositionX() + 3.0f * cos(player->GetOrientation());
-                float y = player->GetPositionY() + 3.0f * sin(player->GetOrientation());
-                float z = player->GetPositionZ();
-                float o = player->GetOrientation();
-                Position pos(x, y, z, o);
-
-                if (Creature* spawnedCreature = player->GetMap()->SummonCreature(entry, pos, nullptr, 300000)) // 5 minutes
-                {
-                    spawnedCreature->SetLevel(level);
-                    spawnedCreature->SetDisplayId(displayId);
-
-                    CreatureTemplate const* cinfo = spawnedCreature->GetCreatureTemplate();
-                    if (cinfo && !cinfo->IsTameable(player->CanTameExoticPets()))
-                    {
-                        if (!cinfo->IsTameable(true))
-                        {
-                            creature->Whisper("Warning: This creature might not be tameable. You may need Beast Mastery specialization.", Language::LANG_UNIVERSAL, player);
-                        }
-                    }
-
-                    // >>> NEW: protect the spawned beast so others can't kill it during tame
-                    HPS_ProtectSpawnedClone(player, spawnedCreature);
-                    creature->Whisper("Your creature is protected from damage for a short time. Make haste and tame it!", Language::LANG_UNIVERSAL, player);
-
-                    // Remove from storage (we spawned the clone successfully)
-                    CharacterDatabase.Execute("DELETE FROM character_hunter_pet_storage "
-                        "WHERE player_guid = {} AND slot_id = {}",
-                        player->GetGUID().GetCounter(), slot);
-                }
-                else
-                {
-                    creature->Whisper("Failed to summon creature.", Language::LANG_UNIVERSAL, player);
-                }
-            }
+            Slot const& data = slots[slot - begin];
+            std::string label = "Slot " + std::to_string(slot + 1) + ": ";
+            if (!data.petNumber)
+                label += "Empty";
             else
             {
-                creature->Whisper("This slot is empty.", Language::LANG_UNIVERSAL, player);
+                CreatureTemplate const* info = sObjectMgr->GetCreatureTemplate(data.entry);
+                label += data.name.empty() ? (info ? info->Name : "Unknown Beast") : data.name;
+                label += " (Level " + std::to_string(data.level) + ")";
+                if (data.claim)
+                    label += " - Withdrawal pending";
             }
-            player->PlayerTalkClass->SendCloseGossip();
+            AddGossipItemFor(&player, data.petNumber ? GOSSIP_ICON_VENDOR : GOSSIP_ICON_CHAT, label,
+                GOSSIP_SENDER_MAIN, FirstSlotAction + slot);
         }
 
-        return true;
+        if (page > 0)
+            AddGossipItemFor(&player, GOSSIP_ICON_CHAT, "Previous Page", GOSSIP_SENDER_MAIN, FirstPageAction + page - 1);
+        if (page + 1 < PageCount)
+            AddGossipItemFor(&player, GOSSIP_ICON_CHAT, "Next Page", GOSSIP_SENDER_MAIN, FirstPageAction + page + 1);
+
+        SendGossipMenuFor(&player, DEFAULT_GOSSIP_MESSAGE, claude.GetGUID());
     }
-    catch (const std::exception& e)
+
+    void StorePet(Player& player, Creature& claude)
     {
-        creature->Whisper(Acore::StringFormat("Error: %s", e.what()), Language::LANG_UNIVERSAL, player);
-        return false;
+        Pet* pet = player.GetPet();
+        if (!pet || pet->getPetType() != HUNTER_PET || !pet->GetCharmInfo())
+        {
+            claude.Whisper("Call your hunter pet before storing it.", LANG_UNIVERSAL, &player);
+            return;
+        }
+        if (HasPendingTame(player))
+        {
+            claude.Whisper("Wait for your last withdrawal to finish before storing this pet.", LANG_UNIVERSAL, &player);
+            return;
+        }
+
+        ObjectGuid::LowType owner = player.GetGUID().GetCounter();
+        uint32 petNumber = pet->GetCharmInfo()->GetPetNumber();
+        std::array<bool, MaxSlots> occupied{};
+        // A retry can finish removing the same native pet after its deposit was written.
+        bool alreadyStored = false;
+        if (QueryResult result = CharacterDatabase.Query(
+            "SELECT slot_id, pet_number FROM character_hunter_pet_storage WHERE player_guid = {} AND slot_id < {}",
+            owner, MaxSlots))
+        {
+            do
+            {
+                Field* fields = result->Fetch();
+                occupied[fields[0].Get<uint8>()] = true;
+                alreadyStored |= fields[1].Get<uint32>() == petNumber;
+            } while (result->NextRow());
+        }
+
+        if (!alreadyStored)
+        {
+            auto freeSlot = std::find(occupied.begin(), occupied.end(), false);
+            if (freeSlot == occupied.end())
+            {
+                claude.Whisper("You have no free storage slots.", LANG_UNIVERSAL, &player);
+                return;
+            }
+            uint32 slot = std::distance(occupied.begin(), freeSlot);
+            std::string name = pet->GetName();
+            CharacterDatabase.EscapeString(name);
+            std::string actionBar = pet->GenerateActionBarData();
+            CharacterDatabase.EscapeString(actionBar);
+            std::string talentSpells;
+            for (auto const& [spell, data] : pet->m_spells)
+                if (data.state != PETSPELL_REMOVED && GetTalentSpellPos(spell))
+                    talentSpells += std::to_string(spell) + ' ';
+
+            CharacterDatabase.DirectExecute(
+                "INSERT INTO character_hunter_pet_storage "
+                "(player_guid, pet_number, slot_id, entry, level, display_id, pet_name, action_bar, talent_spells) "
+                "VALUES ({}, {}, {}, {}, {}, {}, '{}', '{}', '{}')",
+                owner, petNumber, slot, pet->GetEntry(), pet->GetLevel(), pet->GetNativeDisplayId(),
+                name, actionBar, talentSpells);
+
+            if (!CharacterDatabase.Query(
+                "SELECT 1 FROM character_hunter_pet_storage WHERE player_guid = {} AND slot_id = {} AND pet_number = {}",
+                owner, slot, petNumber))
+            {
+                claude.Whisper("I couldn't confirm the deposit. Your pet is still with you.", LANG_UNIVERSAL, &player);
+                return;
+            }
+        }
+
+        player.RemovePet(pet, PET_SAVE_AS_DELETED);
+        claude.Whisper("Your pet has been stored.", LANG_UNIVERSAL, &player);
     }
-    catch (...)
+
+    void WithdrawPet(Player& player, Creature& claude, uint8 slot)
     {
-        creature->Whisper("Unknown error occurred", Language::LANG_UNIVERSAL, player);
-        return false;
-    }
-}
+        if (HasPendingTame(player))
+        {
+            claude.Whisper("Your previous withdrawal is still being saved.", LANG_UNIVERSAL, &player);
+            return;
+        }
 
-std::string HunterPetStorage::GetPetIconByFamily(uint32 family)
-{
-    switch (family)
-    {
-    case CREATURE_FAMILY_WOLF:         return "Ability_Hunter_Pet_Wolf";
-    case CREATURE_FAMILY_CAT:          return "Ability_Hunter_Pet_Cat";
-    case CREATURE_FAMILY_SPIDER:       return "Ability_Hunter_Pet_Spider";
-    case CREATURE_FAMILY_BEAR:         return "Ability_Hunter_Pet_Bear";
-    case CREATURE_FAMILY_BOAR:         return "Ability_Hunter_Pet_Boar";
-    case CREATURE_FAMILY_CROCOLISK:    return "Ability_Hunter_Pet_Crocolisk";
-    case CREATURE_FAMILY_CARRION_BIRD: return "Ability_Hunter_Pet_Vulture";
-    case CREATURE_FAMILY_CRAB:         return "Ability_Hunter_Pet_Crab";
-    case CREATURE_FAMILY_GORILLA:      return "Ability_Hunter_Pet_Gorilla";
-    case CREATURE_FAMILY_RAPTOR:       return "Ability_Hunter_Pet_Raptor";
-    case CREATURE_FAMILY_TALLSTRIDER:  return "Ability_Hunter_Pet_TallStrider";
-    case CREATURE_FAMILY_SCORPID:      return "Ability_Hunter_Pet_Scorpid";
-    case CREATURE_FAMILY_TURTLE:       return "Ability_Hunter_Pet_Turtle";
-    case CREATURE_FAMILY_BAT:          return "Ability_Hunter_Pet_Bat";
-    case CREATURE_FAMILY_HYENA:        return "Ability_Hunter_Pet_Hyena";
-    case CREATURE_FAMILY_BIRD_OF_PREY: return "Ability_Hunter_Pet_Owl";
-    case CREATURE_FAMILY_WIND_SERPENT: return "Ability_Hunter_Pet_WindSerpent";
-    case CREATURE_FAMILY_MOTH:         return "Ability_Hunter_Pet_Moth";
-    case CREATURE_FAMILY_SILITHID:     return "Ability_Hunter_Pet_Silithid";
-    case CREATURE_FAMILY_WORM:         return "Ability_Hunter_Pet_Worm";
-    case CREATURE_FAMILY_WASP:         return "Ability_Hunter_Pet_Wasp";
-    case CREATURE_FAMILY_DEVILSAUR:    return "Ability_Hunter_Pet_Devilsaur";
-    case CREATURE_FAMILY_RHINO:        return "Ability_Hunter_Pet_Rhino";
-    case CREATURE_FAMILY_CORE_HOUND:   return "Ability_Hunter_Pet_CoreHound";
-    case CREATURE_FAMILY_SPIRIT_BEAST: return "Ability_Hunter_Pet_SpiritBeast";
-    case CREATURE_FAMILY_CHIMAERA:     return "Ability_Hunter_Pet_Chimera";
-    default:                           return "Ability_Hunter_BeastTaming";
-    }
-}
-
-std::string HunterPetStorage::GetPetFamilyName(uint32 family)
-{
-    CreatureFamilyEntry const* familyEntry = sCreatureFamilyStore.LookupEntry(family);
-    return familyEntry ? familyEntry->Name[0] : "Unknown";
-}
-
-bool HunterPetStorage::CanStoreMorePets(Player* player)
-{
-    QueryResult result = CharacterDatabase.Query("SELECT COUNT(*) FROM character_hunter_pet_storage WHERE player_guid = {}",
-        player->GetGUID().GetCounter());
-
-    if (!result)
-        return true;
-
-    Field* fields = result->Fetch();
-    uint32 count = fields[0].Get<uint32>();
-
-    return count < MAX_PET_SLOTS;
-}
-
-uint8 HunterPetStorage::GetFreePetSlot(Player* player)
-{
-    for (uint8 slot = 0; slot < MAX_PET_SLOTS; ++slot)
-    {
-        QueryResult result = CharacterDatabase.Query("SELECT pet_number FROM character_hunter_pet_storage WHERE player_guid = {} AND slot_id = {}",
-            player->GetGUID().GetCounter(), slot);
-
+        ObjectGuid::LowType owner = player.GetGUID().GetCounter();
+        QueryResult result = CharacterDatabase.Query(
+            "SELECT h.pet_number, h.entry, h.level, h.display_id, h.claim_pet_number, COALESCE(p.id, 0), "
+            "h.pet_name, h.action_bar, h.talent_spells "
+            "FROM character_hunter_pet_storage h LEFT JOIN character_pet p ON p.owner = h.player_guid AND p.id = h.pet_number "
+            "WHERE h.player_guid = {} AND h.slot_id = {}", owner, slot);
         if (!result)
-            return slot;
-    }
+        {
+            claude.Whisper("I couldn't find a pet in that slot.", LANG_UNIVERSAL, &player);
+            return;
+        }
 
-    return MAX_PET_SLOTS;
+        Field* fields = result->Fetch();
+        if (fields[4].Get<uint32>() || fields[5].Get<uint32>())
+        {
+            claude.Whisper("This slot has an unfinished transfer. Reopen storage to check its status.", LANG_UNIVERSAL, &player);
+            return;
+        }
+
+        SummonStoredPet(player, claude, slot, fields[0].Get<uint32>(), fields[1].Get<uint32>(),
+            fields[2].Get<uint8>(), fields[3].Get<uint32>(),
+            { fields[6].Get<std::string>(), fields[7].Get<std::string>(), fields[8].Get<std::string>() });
+    }
 }
 
-void HunterPetStorage::StorePet(Player* player, Pet* pet, uint8 slot)
+bool StorageNpc::OnGossipHello(Player* player, Creature* creature)
 {
-    if (!player || !pet || slot >= MAX_PET_SLOTS)
-        return;
+    if (CanUseStorage(*player, *creature))
+    {
+        RefreshClaims(*player);
+        ShowPage(*player, *creature, 0);
+    }
 
-    LOG_DEBUG("module", "Hunter Pet Storage: Starting to store pet");
+    return true;
+}
 
-    uint32 petEntry = pet->GetEntry();
-    uint32 displayId = pet->GetDisplayId();
-    uint32 petNumber = pet->GetCharmInfo()->GetPetNumber();
-    uint32 playerGuid = player->GetGUID().GetCounter();
-    uint8 level = pet->GetLevel();
+bool StorageNpc::OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action)
+{
+    if (sender != GOSSIP_SENDER_MAIN || !CanUseStorage(*player, *creature))
+        return true;
 
-    CharacterDatabase.Execute(
-        "INSERT INTO character_hunter_pet_storage "
-        "(player_guid, pet_number, slot_id, entry, level, display_id, health, mana, happiness, action_bar) "
-        "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, '{}')",
-        playerGuid, petNumber, slot, petEntry, level, displayId,
-        pet->GetHealth(), pet->GetPower(POWER_MANA), pet->GetPower(POWER_HAPPINESS),
-        pet->GenerateActionBarData());
+    if (action >= FirstPageAction && action < FirstPageAction + PageCount)
+    {
+        ShowPage(*player, *creature, action - FirstPageAction);
+        return true;
+    }
 
-    LOG_DEBUG("module", "Hunter Pet Storage: Added to storage table - Entry: {}, Level: {}, DisplayId: {}",
-        petEntry, level, displayId);
+    if (action == StoreAction)
+        StorePet(*player, *creature);
+    else if (action >= FirstSlotAction && action < FirstPageAction)
+        WithdrawPet(*player, *creature, action - FirstSlotAction);
 
-    // Remove current pet without saving
-    player->RemovePet(pet, PET_SAVE_AS_DELETED);
-    LOG_DEBUG("module", "Hunter Pet Storage: Removed pet from player");
+    CloseGossipMenuFor(player);
+    return true;
+}
 }

@@ -1,94 +1,49 @@
-**Hunter Pet Storage Module**
-
-
-
-
-
-**Overview:**
-
-
-
-The Hunter Pet Storage module for AzerothCore creates an enhanced pet storage system for Hunters, allowing them to store pets beyond the default stable master limits and retrieve them when needed. This system operates independently from the stable master.
-
-
-
-
-
-**Features:**
-
-
-
-Storage NPC: 
-
-
-
-Spawn in Claude, the Hunter Pet Storage NPC at locations of your choosing (ID# 991000)
-
-
-
-Extended Pet Storage:
-
-
-
-Store up to 20 pets at this NPC
-
-
-
-Appearance Preservation: 
-
-
-
-Pets are stored with their exact appearance (display ID) and level
-
-
-
-Summoning Pets: 
-
-
-
-Click on a pet in its slot to summon an exact replica that can be tamed - this summon is immune from damage for one minute to allow for easier taming
-
-
-
-Once Tamed: 
-
-
-
-Just rename your pet, re-allocate its pet talent points, and off you go
-
-
-
-
-
-**Installation:**
-
-
-
-* Clone this module to your AzerothCore modules directory
-
-
-
-* Apply the included SQL files to create the necessary database structures
-
-
-
-* Recompile your server with the module enabled
-
-
-
-* Make adjustments to the conf file as you like
-
-
-
-* Restart the server
-
-
-
-
-
-**Credits:**
-
-
-
-This module was created for AzerothCore by Theolin with heavy coding assistance from Claude AI and ChatGPT
-
+# Hunter Pet Storage
+
+Claude offers each hunter **60 storage slots** in addition to the native stable. The unmodified WotLK client shows
+three pages of 20 slots. Slots 19 and 20 from older installations retain their original positions and are selectable.
+
+## Store and withdraw
+
+1. Speak to Claude with your hunter pet active and choose **Store Current Pet**. Claude records the beast before
+   removing the active pet.
+2. To withdraw, stable your current or dismissed hunter pet, open Claude's storage, and choose the stored slot.
+   The stored beast appears nearby, visible to you, for up to five minutes. Exotic beasts still require Beast Mastery.
+3. Cast **Tame Beast**. A failed or interrupted tame leaves the stored record available. A successful tame frees
+   the slot once the new pet appears in the character database.
+
+New deposits carry the pet's name, native appearance, talents, and action bar. The core reapplies talent ranks
+the newly tamed pet still qualifies for and clears action-bar spells the pet cannot use. Earlier snapshots lack
+talent records and may lack the pet's custom name or display. Claude uses the beast's default name and display in
+those cases. The beast appears at its stored level, and the core applies its normal tame-level rules, health,
+and happiness when creating the new pet.
+
+If a confirmed tame is still saving, the slot is marked **Withdrawal pending**. The module retries during the
+session and reconciles saved claims when the hunter logs in or opens storage. An incomplete claim with no matching
+native pet becomes retryable after five minutes. If a database failure prevents recording the claim while the native pet save succeeds, the snapshot can still
+appear alongside the new pet.
+
+## Install or upgrade
+
+The module targets the current AzerothCore WotLK module loader and the world schema with
+`creature_template_model`. The changes were developed against the playerbots core at `03fe79587`.
+
+1. Back up the character database and stop worldserver before upgrading. Replace the old module directory with
+   this version at `modules/mod-hunter-pet-storage` so the core discovers its loader and SQL.
+2. Rebuild worldserver. Apply the migrations through AzerothCore's database updater, or run the files in each
+   `data/sql/db-*` directory in filename order against the corresponding database.
+3. Restart worldserver. For a fresh install, spawn Claude (entry `991000`) wherever you want him. Existing Claude
+   spawns and model choices are adopted in place. If another NPC or orphan spawn/model uses that entry, the
+   installer skips creating Claude. Check the entry and resolve the conflict before spawning him.
+4. Adjust `hunter_pet_storage.conf` in the server's module configuration directory. Enable, login announcements,
+   protection duration, and rooting are read at startup. Protection defaults to 60 seconds. A duration of zero
+   disables protection.
+
+Existing character rows are upgraded in place. For a local acceptance check, fill slots 18–21 and 59–60, then
+check navigation, a full deposit rejection, an interrupted tame, and a successful tame followed by relogging.
+Also try withdrawing with a dismissed pet or an exotic beast without Beast Mastery. With a named, trained pet,
+verify appearance, talents, and action bar after relogging.
+
+## Credits
+
+Theolin created the module for AzerothCore with coding assistance from Claude AI and ChatGPT.
