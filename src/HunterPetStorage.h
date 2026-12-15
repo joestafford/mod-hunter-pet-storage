@@ -16,6 +16,7 @@ namespace HunterPetStorage
     };
 
     bool IsEnabled();
+    bool AllowDeposits();
     bool HasPendingTame(Player& player);
     void RefreshClaims(Player& player);
     void SummonStoredPet(Player& player, Creature& claude, uint8 slot, uint32 petNumber,

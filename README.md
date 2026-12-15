@@ -1,6 +1,29 @@
 # Hunter Pet Storage
 
-Claude offers each hunter **60 storage slots** in addition to the native stable. The unmodified WotLK client shows
+## Expanded stable masters
+
+On the expanded core, Claude defaults to withdrawals only. Keep
+`HunterPetStorage.Enable = 1` to recover legacy snapshots and pending claims.
+Set `HunterPetStorage.AllowDeposits = 1` explicitly to retain the old deposit
+service. Stock four-slot builds continue to accept deposits by default.
+This setting is read at startup. The login advertisement requires deposits.
+
+For new pets, speak to a stable master. The fork's default
+`HunterStable.Mode = 1` in worldserver.conf unlocks 16 places per native price
+tier. Four purchases unlock 64 total. The original client shows up to four
+companions per page. Use the directory to jump to a page, call a pet directly,
+or open the stable window. A direct swap keeps the native pet record.
+
+Claude's records remain separate. To move a companion, make room in the native
+stable, withdraw from Claude as below and stable the recovered pet. Check its
+appearance, action bar and talents after relogging. A legacy withdrawal still
+requires taming. No bulk conversion or deletion is performed. A full Claude
+collection plus four previously stabled pets fits in 64 places. Keep any
+additional current pet in mind during transfers.
+
+## Legacy storage
+
+When deposits are enabled, Claude offers each hunter **60 storage slots** in addition to the native stable. The unmodified WotLK client shows
 three pages of 20 slots. Slots 19 and 20 from older installations retain their original positions and are selectable.
 
 ## Store and withdraw

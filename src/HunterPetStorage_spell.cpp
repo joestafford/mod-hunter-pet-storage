@@ -6,6 +6,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
+#include "PetDefines.h"
 #include "Player.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
@@ -27,6 +28,7 @@ namespace
 
     bool Enabled = true;
     bool Announce = true;
+    bool Deposits = false;
     bool ProtectRoot = true;
     uint32 ProtectDuration = 60000;
     bool StorageReady = false;
@@ -144,6 +146,7 @@ namespace
                 return;
 
             Enabled = sConfigMgr->GetOption<bool>("HunterPetStorage.Enable", true);
+            Deposits = sConfigMgr->GetOption<bool>("HunterPetStorage.AllowDeposits", MAX_PET_STABLES == 4);
             Announce = sConfigMgr->GetOption<bool>("HunterPetStorage.Announce", true);
             ProtectDuration = std::min(sConfigMgr->GetOption<uint32>("HunterPetStorage.ProtectDurationMs", 60000u),
                 SummonLifetimeMs);
@@ -184,7 +187,7 @@ namespace
                 return;
 
             RefreshClaims(*player);
-            if (Announce)
+            if (Announce && Deposits)
                 ChatHandler(player->GetSession()).SendSysMessage("Claude offers hunters 60 additional pet storage slots.");
         }
 
@@ -339,6 +342,11 @@ namespace
 bool IsEnabled()
 {
     return Enabled && StorageReady;
+}
+
+bool AllowDeposits()
+{
+    return IsEnabled() && Deposits;
 }
 
 bool HasPendingTame(Player& player)

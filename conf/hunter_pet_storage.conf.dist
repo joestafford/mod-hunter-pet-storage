@@ -3,6 +3,10 @@
 # Settings are read at server startup.
 HunterPetStorage.Enable = 1
 
+# Optional override. Defaults to 0 on the expanded core and 1 on stock WotLK.
+# Set to 0 to keep Claude available only for existing claims and withdrawals.
+# HunterPetStorage.AllowDeposits = 0
+
 # Announce Claude's service to hunters when they log in.
 HunterPetStorage.Announce = 1
 

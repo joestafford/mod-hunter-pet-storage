@@ -64,7 +64,7 @@ namespace
         }
 
         ClearGossipMenuFor(&player);
-        if (player.GetPet())
+        if (AllowDeposits() && player.GetPet())
             AddGossipItemFor(&player, GOSSIP_ICON_CHAT, "Store Current Pet", GOSSIP_SENDER_MAIN, StoreAction);
 
         for (uint32 slot = begin; slot < end; ++slot)
@@ -217,7 +217,7 @@ bool StorageNpc::OnGossipSelect(Player* player, Creature* creature, uint32 sende
         return true;
     }
 
-    if (action == StoreAction)
+    if (action == StoreAction && AllowDeposits())
         StorePet(*player, *creature);
     else if (action >= FirstSlotAction && action < FirstPageAction)
         WithdrawPet(*player, *creature, action - FirstSlotAction);
