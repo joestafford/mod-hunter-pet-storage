@@ -70,3 +70,48 @@ verify appearance, talents, and action bar after relogging.
 ## Credits
 
 Theolin created the module for AzerothCore with coding assistance from Claude AI and ChatGPT.
+
+## Fork settings and staging checks
+
+Set `HunterStable.Mode` in worldserver.conf and restart the updated core.
+
+| Mode | New capacity |
+|---|---|
+| 0 | Original four single purchases. Keep previously expanded pages. |
+| 1 (default) | Four 16-place purchases through the stable master's conversation. |
+| 2 | All 64 places free on first access. |
+
+Mode 1 reads StableSlotPrices.dbc entries 1 through 4. On the reference build
+the prices are 5 silver, 5 gold, 50 gold and 150 gold. Existing paid counts
+0, 1, 2, 3 and 4 become 0, 16, 32, 48 and 64 on access. The normal character
+save persists the expanded count. The stock client button cannot display
+block pricing, so confirm purchases in gossip. The mobile stable spell only
+shows the first four places. Use a stable master for the full directory.
+
+**Rollback warning.** Before testing, back up all character tables and use a
+disposable realm. Never run an older four-slot core against characters with
+expanded pets. Its hunter save cleanup can delete pets in slots above four.
+Changing to mode 0 on the expanded core keeps existing pages. Restoring an old
+binary requires a compatible character backup or a reviewed conversion.
+
+Before enabling on an existing realm check for conflicting custom slot use
+and duplicates. These read-only counts should all be zero on a stock realm.
+
+```sql
+SELECT COUNT(*) FROM characters WHERE stable_slots > 4;
+SELECT COUNT(*) FROM character_pet WHERE slot BETWEEN 5 AND 99 OR slot > 100;
+SELECT COUNT(*) FROM (
+  SELECT owner, slot FROM character_pet WHERE slot BETWEEN 1 AND 4
+  GROUP BY owner, slot HAVING COUNT(*) > 1
+) AS conflicts;
+```
+
+On a staging copy, test every prior paid count, insufficient gold, an exact
+balance and repeated clicks. Verify the balance and capacity after relog.
+Test slots 1, 4, 5, 16, 17, 63 and 64 with the original client. Check both
+swap directions, dismissal, dead pets, exotic eligibility, a full page,
+changing NPCs, stale menu selections, remote stable use and relogging.
+Compare pet numbers, names, XP, spells, talents, happiness and action bars.
+Check two hunters concurrently and repeat with Playerbots enabled. Confirm
+Claude's pending claims still resolve with deposits disabled. These gameplay
+checks remain pending until the fork has been built and exercised.
